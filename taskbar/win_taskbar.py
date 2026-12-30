@@ -157,6 +157,20 @@ def load_desktop_apps():
     return _sanitize_desktop_apps(apps)
 
 
+
+def _fallback_icon_photo(label: str, size: int = 20):
+    import tkinter as tk
+    ch = (label or "?").strip()[:1].upper() or "?"
+    img = tk.PhotoImage(width=size, height=size)
+    # Fundo azul discreto estilo Windows 11 + borda sutil
+    img.put("#1e3a5f", to=(0, 0, size, size))
+    img.put("#4da3ff", to=(0, 0, size, 1))
+    img.put("#4da3ff", to=(0, size - 1, size, size))
+    # Ponto central simples para diferenciar de slot vazio
+    pad = max(4, size // 4)
+    img.put("#dcebff", to=(pad, pad, size - pad, size - pad))
+    return img
+
 class Win11Taskbar(tk.Tk):
     def __init__(self):
         super().__init__()
