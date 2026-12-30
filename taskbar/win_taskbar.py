@@ -176,7 +176,7 @@ class Win11Taskbar(tk.Tk):
         super().__init__()
         self.height = 48
         self.screen_w, self.screen_h = self.winfo_screenwidth(), self.winfo_screenheight()
-        y_pos = max(0, self.screen_h - self.height - 28)
+        y_pos = max(0, self.screen_h - self.height)
         self.overrideredirect(True)
         self.attributes("-topmost", False)
         self.configure(bg=THEME["bg"])
@@ -310,6 +310,7 @@ class Win11Taskbar(tk.Tk):
         self.after(1500, self._refresh_windows)
 
     def _open_start_menu(self):
+        print('[START_MENU] open', file=sys.stderr, flush=True)
         # Fecha instancia anterior se existir
         prev = getattr(self, "_start_popup", None)
         if prev is not None and prev.winfo_exists():
