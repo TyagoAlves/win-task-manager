@@ -310,21 +310,117 @@ class Win11Taskbar(tk.Tk):
         self.after(1500, self._refresh_windows)
 
     def _open_start_menu(self):
-        m = tk.Menu(self, tearoff=0, bg=THEME["surface"], fg=THEME["text"], activebackground=THEME["active"], activeforeground=THEME["text"], bd=1, relief="flat")
+        # Fecha instancia anterior se existir
+        prev = getattr(self, "_start_popup", None)
+        if prev is not None and prev.winfo_exists():
+            prev.destroy()
+            self._start_popup = None
+            return
+
+        pop = tk.Toplevel(self)
+        self._start_popup = pop
+        pop.overrideredirect(True)
+        pop.attributes("-topmost", True)
+        pop.configure(bg=THEME["border"])
+
+        w, h = 540, 420
+        x = max(8, (self.screen_w - w) // 2)
+        y = max(8, self.winfo_y() - h - 6)
+        pop.geometry(f"{w}x{h}+{x}+{y}")
+
+        card = tk.Frame(pop, bg=THEME["surface"], padx=14, pady=12)
+        card.pack(fill="both", expand=True, padx=1, pady=1)
+
+        # Barra de pesquisa
+        search_var = tk.StringVar()
+        search_wrap = tk.Frame(card, bg=THEME["bg"], highlightbackground=THEME["border"], highlightthickness=1)
+        search_wrap.pack(fill="x", pady=(0, 10))
+        tk.Label(search_wrap, text="Pesquisar", bg=THEME["bg"], fg=THEME["sub"], font=("Sans", 8), padx=8).pack(side="left")
+        entry = tk.Entry(search_wrap, textvariable=search_var, bg=THEME["bg"], fg=THEME["text"], insertbackground=THEME["text"], relief="flat", font=("Sans", 9))
+        entry.pack(side="left", fill="x", expand=True, padx=(0, 8), pady=6)
+
+        # Area rolavel para grelha de apps
+        canvas = tk.Canvas(card, bg=THEME["surface"], highlightthickness=0, bd=0)
+        sb = tk.Scrollbar(card, orient="vertical", command=canvas.yview)
+        grid = tk.Frame(canvas, bg=THEME["surface"])
+        grid.bind("<Configure>", lambda _e: canvas.configure(scrollregion=canvas.bbox("all")))
+        canvas.create_window((0, 0), window=grid, anchor="nw")
+        canvas.configure(yscrollcommand=sb.set)
+        canvas.pack(side="left", fill="both", expand=True)
+        sb.pack(side="right", fill="y")
+
         apps = load_desktop_apps() if "load_desktop_apps" in globals() else []
-        added = 0
-        for item in apps[:16]:
-            if isinstance(item, (list, tuple)) and len(item) >= 2 and item[0] and item[1]:
-                m.add_command(label=str(item[0]), command=lambda c=item[1]: launch(c))
-                added += 1
-        if added:
-            m.add_separator()
-        m.add_command(label="Gerenciador de Tarefas", command=lambda: launch(["/home/tyago/.local/bin/win-task-manager"]))
-        m.add_command(label="Arquivos", command=lambda: launch(["xdg-open", os.path.expanduser("~")]))
-        m.add_command(label="Terminal", command=lambda: launch(["x-terminal-emulator"]))
-        m.add_separator()
-        m.add_command(label="Fechar barra", command=self.destroy)
-        m.tk_popup(max(0, (self.screen_w // 2) - 130), max(0, self.winfo_y() - 320))
+        refs = []
+
+        def _load_photo(icon_path, name):
+            # Tenta Pillow para PNG/JPG/ICO, senao PhotoImage nativo, senao fallback
+            if icon_path and os.path.isfile(icon_path):
+                ext = os.path.splitext(icon_path)[1].lower()
+                if ext in (".png", ".jpg", ".jpeg", ".gif"):
+                    try:
+                        from PIL import Image, ImageTk
+                        im = Image.open(icon_path).resize((28, 28))
+                        ph = ImageTk.PhotoImage(im)
+                        refs.append(ph)
+                        return ph
+                    except Exception:
+                        try:
+                            ph = tk.PhotoImage(file=icon_path)
+                            refs.append(ph)
+                            return ph
+                        except Exception:
+                            pass
+            fb = _fallback_icon_photo(name or "App", size=28)
+            refs.append(fb)
+            return fb
+
+        def _render_grid(*_args):
+            for ch in grid.winfo_children():
+                ch.destroy()
+            q = search_var.get().strip().lower()
+            filtered = []
+            for item in apps:
+                if isinstance(item, (list, tuple)) and len(item) >= 2 and item[0] and item[1]:
+                    name = str(item[0])
+                    cmd = item[1]
+                    ico = item[2] if len(item) > 2 else ""
+                    if not q or q in name.lower():
+                        filtered.append((name, cmd, ico))
+            cols = 4
+            for idx, (name, cmd, ico) in enumerate(filtered[:32]):
+                r, c = divmod(idx, cols)
+                cell = tk.Frame(grid, bg=THEME["bg"], width=116, height=76, cursor="hand2")
+                cell.grid(row=r, column=c, padx=4, pady=4, sticky="nsew")
+                cell.grid_propagate(False)
+                ph = _load_photo(ico, name)
+                lbl_i = tk.Label(cell, image=ph, bg=THEME["bg"])
+                lbl_i.pack(pady=(8, 2))
+                short = name if len(name) <= 15 else name[:13] + "…"
+                lbl_t = tk.Label(cell, text=short, bg=THEME["bg"], fg=THEME["text"], font=("Sans", 8))
+                lbl_t.pack()
+                def _run(c_cmd=cmd):
+                    pop.destroy()
+                    launch(c_cmd)
+                for w in (cell, lbl_i, lbl_t):
+                    w.bind("<Button-1>", lambda _e, fn=_run: fn())
+
+        search_var.trace_add("write", _render_grid)
+        _render_grid()
+
+        # Rodape com acoes rapidas
+        foot = tk.Frame(card, bg=THEME["surface"])
+        foot.pack(fill="x", pady=(8, 0))
+        tk.Button(foot, text="Gerenciador", bg=THEME["active"], fg=THEME["text"], relief="flat", padx=8, pady=4,
+                  command=lambda: (pop.destroy(), launch(["/home/tyago/.local/bin/win-task-manager"]))).pack(side="left", padx=(0, 6))
+        tk.Button(foot, text="Terminal", bg=THEME["bg"], fg=THEME["text"], relief="flat", padx=8, pady=4,
+                  command=lambda: (pop.destroy(), launch(["x-terminal-emulator"]))).pack(side="left", padx=(0, 6))
+        tk.Button(foot, text="Fechar barra", bg=THEME["bg"], fg=THEME["sub"], relief="flat", padx=8, pady=4,
+                  command=lambda: (pop.destroy(), self.destroy())).pack(side="right")
+
+        pop._icon_refs = refs
+        pop.bind("<Escape>", lambda _e: pop.destroy())
+        entry.focus_set()
+        pop.lift()
 
     def _which(self, cmd):
         return shutil_which(cmd)
