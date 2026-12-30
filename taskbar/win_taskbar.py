@@ -219,15 +219,6 @@ class Win11Taskbar(tk.Tk):
         self._update_clock()
         self._refresh_windows()
 
-    def _draw_tray(self):
-        c=self.tray; c.delete("all")
-        c.create_line(8,14,12,10,16,14,fill=THEME["sub"],width=1.4)
-        c.create_arc(24,9,40,23,start=45,extent=90,style="arc",outline=THEME["text"],width=1.5)
-        c.create_oval(31,17,33,19,fill=THEME["text"],outline=THEME["text"])
-        c.create_polygon(46,10,50,10,54,7,54,17,50,14,46,14,fill=THEME["text"],outline=THEME["text"])
-        c.create_rectangle(60,9,72,16,outline=THEME["text"],width=1.3)
-        c.create_rectangle(62,11,70,14,fill=THEME["accent"],outline="")
-        c.create_rectangle(72,11,74,14,fill=THEME["text"],outline="")
     def _make_icon_btn(self, parent, kind, cmd, width=38):
         wrap=tk.Frame(parent,bg=THEME["bg"],width=width,height=36,cursor="hand2"); wrap.pack(side="left",padx=2,pady=5); wrap.pack_propagate(False)
         c=tk.Canvas(wrap,width=22,height=22,bg=THEME["bg"],highlightthickness=0,bd=0,cursor="hand2"); c.place(relx=0.5,rely=0.5,anchor="center"); self._draw_icon(c,kind)
