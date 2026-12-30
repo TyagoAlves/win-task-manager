@@ -225,9 +225,33 @@ class Win11Taskbar(tk.Tk):
         for w in (wrap,c): w.bind("<Button-1>",lambda _e,fn=cmd:fn())
     def _draw_icon(self, c, kind):
         c.delete("all")
-        if kind=="start":
-            for coords in ((2,2,10,10),(12,2,20,10),(2,12,10,20),(12,12,20,20)): c.create_rectangle(*coords,fill=THEME["accent"],outline=THEME["accent"])
-        else: c.create_rectangle(4,5,18,17,outline=THEME["text"],width=1.4)
+        fg = THEME["text"]
+        acc = THEME["accent"]
+        if kind == "start":
+            for coords in ((2, 2, 10, 10), (12, 2, 20, 10), (2, 12, 10, 20), (12, 12, 20, 20)):
+                c.create_rectangle(*coords, fill=acc, outline=acc)
+        elif kind == "taskview":
+            c.create_rectangle(3, 5, 11, 17, outline=fg, width=1.4)
+            c.create_rectangle(13, 5, 19, 11, outline=acc, width=1.4)
+            c.create_rectangle(13, 13, 19, 17, outline=fg, width=1.4)
+        elif kind == "files":
+            c.create_polygon(3, 6, 9, 6, 11, 8, 19, 8, 19, 18, 3, 18, outline=fg, fill=THEME["surface"], width=1.3)
+        elif kind == "browser":
+            c.create_oval(3, 3, 19, 19, outline=acc, width=1.6)
+            c.create_oval(7, 7, 15, 15, outline=fg, width=1.3)
+        elif kind == "taskmgr":
+            c.create_rectangle(3, 4, 19, 18, outline=fg, width=1.3)
+            c.create_line(5, 13, 9, 9, 13, 14, 17, 7, fill=acc, width=1.6)
+        elif kind == "term":
+            c.create_rectangle(3, 4, 19, 18, outline=fg, width=1.4)
+            c.create_line(6, 9, 10, 12, 6, 15, fill=acc, width=1.6)
+            c.create_line(12, 15, 17, 15, fill=fg, width=1.5)
+        else:
+            fb = _fallback_icon_photo(kind or "App", size=18)
+            if not hasattr(self, "_icon_refs"):
+                self._icon_refs = []
+            self._icon_refs.append(fb)
+            c.create_image(11, 11, image=fb)
     def _make_search_pill(self, parent):
         pill=tk.Frame(parent,bg=THEME["surface"],highlightbackground=THEME["border"],highlightthickness=1,height=30,cursor="hand2")
         pill.pack(side="left",padx=(4,6),pady=8)
@@ -287,13 +311,20 @@ class Win11Taskbar(tk.Tk):
 
     def _open_start_menu(self):
         m = tk.Menu(self, tearoff=0, bg=THEME["surface"], fg=THEME["text"], activebackground=THEME["active"], activeforeground=THEME["text"], bd=1, relief="flat")
+        apps = load_desktop_apps() if "load_desktop_apps" in globals() else []
+        added = 0
+        for item in apps[:16]:
+            if isinstance(item, (list, tuple)) and len(item) >= 2 and item[0] and item[1]:
+                m.add_command(label=str(item[0]), command=lambda c=item[1]: launch(c))
+                added += 1
+        if added:
+            m.add_separator()
         m.add_command(label="Gerenciador de Tarefas", command=lambda: launch(["/home/tyago/.local/bin/win-task-manager"]))
         m.add_command(label="Arquivos", command=lambda: launch(["xdg-open", os.path.expanduser("~")]))
         m.add_command(label="Terminal", command=lambda: launch(["x-terminal-emulator"]))
-        m.add_command(label="Brave Browser", command=lambda: launch(["brave-browser"]))
         m.add_separator()
         m.add_command(label="Fechar barra", command=self.destroy)
-        m.tk_popup(max(0, (self.screen_w // 2) - 110), max(0, self.winfo_y() - 155))
+        m.tk_popup(max(0, (self.screen_w // 2) - 130), max(0, self.winfo_y() - 320))
 
     def _which(self, cmd):
         return shutil_which(cmd)
