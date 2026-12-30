@@ -545,6 +545,17 @@ class Win11Taskbar(tk.Tk):
         tk.Button(card, text="Fechar", command=lambda: self._close_popup("_tray_popup"), bg=THEME["bg"], fg=THEME["sub"], relief="flat", bd=0, pady=5, cursor="hand2").pack(side="bottom", fill="x", padx=14, pady=10)
         pop.bind("<Escape>", lambda _e: self._close_popup("_tray_popup"))
 
+
+    def _close_popup(self, attr_name):
+        pop = getattr(self, attr_name, None)
+        if pop is not None:
+            try:
+                if pop.winfo_exists():
+                    pop.destroy()
+            except Exception:
+                pass
+            setattr(self, attr_name, None)
+
     def _open_calendar_popup(self):
         import calendar
         self._close_popup("_tray_popup")
@@ -590,7 +601,7 @@ if __name__ == "__main__":
         c.place(relx=0.5, rely=0.5, anchor="center")
         self._draw_icon(c, kind)
         for w in (wrap, c):
-            w.bind("<Button-1>", lambda _e, fn=cmd: fn())
+            w.bind("<Button-1>", lambda _e, fn=cmd, k=kind, wgt=w: (print(f"[BTN_CLICK] kind={k} widget={wgt.winfo_class()} root=({wgt.winfo_rootx()},{wgt.winfo_rooty()}) size=({wgt.winfo_width()},{wgt.winfo_height()})", file=sys.stderr, flush=True), fn()))
 
 
     def _make_search_pill(self, parent):
