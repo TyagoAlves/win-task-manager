@@ -21,6 +21,110 @@ def get_i3_windows():
     walk(root)
     return wins
 
+def resolve_icon_path(icon_val: str, name: str = ""):
+    if not icon_val:
+        return None
+    raw = icon_val.strip()
+    if os.path.isabs(raw) and os.path.isfile(raw):
+        return raw
+    base = os.path.splitext(raw)[0]
+    search_roots = [
+        os.path.expanduser("~/.local/share/icons"),
+        "/usr/share/icons",
+        "/usr/share/pixmaps",
+    ]
+    sizes = ["48x48", "64x64", "32x32", "128x128", "256x256", "24x24", "scalable"]
+    exts = [".png", ".xpm", ".svg"]
+
+    for root in search_roots:
+        if not os.path.isdir(root):
+            continue
+        for ext in (".png", ".xpm"):
+            direct = os.path.join(root, base + ext)
+            if os.path.isfile(direct):
+                return direct
+        for theme in ("hicolor", "Papirus", "Papirus-Dark", "Adwaita", "breeze", "Mint-Y", "gnome"):
+            for sz in sizes:
+                for sub in ("apps", "applications", "mimetypes", "devices"):
+                    for ext in exts:
+                        cand = os.path.join(root, theme, sz, sub, os.path.basename(base) + ext)
+                        if os.path.isfile(cand):
+                            return cand
+    return None
+
+
+def _is_brave_pwa(cleaned, name, fname):
+    exec_s = " ".join(cleaned).lower()
+    fn_l = fname.lower()
+    if "chrome-" in fn_l or "crx_" in fn_l or "app-id=" in exec_s or "--profile-directory=" in exec_s:
+        return True
+    if "brave" in exec_s and ("--app=" in exec_s or "pwa" in name.lower()):
+        return True
+    return False
+
+
+def load_desktop_apps():
+    dirs = [
+        "/usr/share/applications",
+        os.path.expanduser("~/.local/share/applications"),
+    ]
+    apps = []
+    seen_keys = set()
+    brave_kept = 0
+
+    for d in dirs:
+        if not os.path.isdir(d):
+            continue
+        for fname in sorted(os.listdir(d)):
+            if not fname.endswith(".desktop"):
+                continue
+            path = os.path.join(d, fname)
+            cp = configparser.RawConfigParser(interpolation=None)
+            try:
+                cp.read(path, encoding="utf-8")
+            except Exception:
+                continue
+            if not cp.has_section("Desktop Entry"):
+                continue
+            sec = cp["Desktop Entry"]
+            if sec.get("Type", "Application") != "Application":
+                continue
+            if sec.get("NoDisplay", "false").lower() == "true":
+                continue
+            if sec.get("Hidden", "false").lower() == "true":
+                continue
+            name = sec.get("Name", "").strip()
+            exec_cmd = sec.get("Exec", "").strip()
+            icon_val = sec.get("Icon", "").strip()
+            if not name or not exec_cmd:
+                continue
+
+            cleaned = [tok for tok in exec_cmd.split() if not tok.startswith("%")]
+            if not cleaned:
+                continue
+
+            if _is_brave_pwa(cleaned, name, fname):
+                continue
+
+            exe_base = os.path.basename(cleaned[0]).lower()
+            if exe_base in ("brave", "brave-browser"):
+                if brave_kept >= 1:
+                    continue
+                brave_kept += 1
+
+            norm_name = re.sub(r"\s+", " ", name.lower()).strip()
+            dedup_key = (norm_name, exe_base)
+            if dedup_key in seen_keys:
+                continue
+            seen_keys.add(dedup_key)
+
+            icon_path = resolve_icon_path(icon_val, name)
+            apps.append((name, cleaned, icon_path))
+
+    apps.sort(key=lambda item: item[0].lower())
+    return apps
+
+
 class Win11Taskbar(tk.Tk):
     def __init__(self):
         super().__init__()
