@@ -1,3 +1,5 @@
+import re
+import configparser
 #!/usr/bin/env python3
 import json, os, subprocess, time, tkinter as tk
 THEME = {"bg": "#1b1c1f", "surface": "#25272b", "border": "#34373d", "hover": "#2f3238", "active": "#3a3e46", "text": "#f3f4f6", "sub": "#a8adb8", "accent": "#4cc2ff"}
@@ -56,9 +58,13 @@ def resolve_icon_path(icon_val: str, name: str = ""):
 def _is_brave_pwa(cleaned, name, fname):
     exec_s = " ".join(cleaned).lower()
     fn_l = fname.lower()
-    if "chrome-" in fn_l or "crx_" in fn_l or "app-id=" in exec_s or "--profile-directory=" in exec_s:
+    nl = (name or "").lower()
+    if any(k in fn_l for k in ("chrome-", "brave-", "crx_", "webapp", "pwa")):
+        if fn_l not in ("brave-browser.desktop", "brave.desktop"):
+            return True
+    if any(k in exec_s for k in ("app-id=", "--app=", "--profile-directory=", "crx_")):
         return True
-    if "brave" in exec_s and ("--app=" in exec_s or "pwa" in name.lower()):
+    if "brave" in nl and nl not in ("brave", "brave browser", "brave web browser"):
         return True
     return False
 
@@ -375,6 +381,12 @@ class Win11Taskbar(tk.Tk):
         pop.attributes("-topmost", True)
         pop.configure(bg=THEME["border"])
         pop.geometry(f"{w}x{h}+{x}+{y}")
+        pop.update_idletasks()
+        pop.lift()
+        try:
+            pop.attributes("-topmost", True)
+        except Exception:
+            pass
 
         card = tk.Frame(pop, bg=THEME["surface"])
         card.pack(fill="both", expand=True, padx=1, pady=1)
@@ -420,6 +432,12 @@ class Win11Taskbar(tk.Tk):
         pop.attributes("-topmost", True)
         pop.configure(bg=THEME["border"])
         pop.geometry(f"{w}x{h}+{x}+{y}")
+        pop.update_idletasks()
+        pop.lift()
+        try:
+            pop.attributes("-topmost", True)
+        except Exception:
+            pass
 
         card = tk.Frame(pop, bg=THEME["surface"])
         card.pack(fill="both", expand=True, padx=1, pady=1)
