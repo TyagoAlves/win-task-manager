@@ -1,46 +1,31 @@
 #!/usr/bin/env python3
 import json, os, subprocess, time, tkinter as tk
-
-THEME = {
-    "bg": "#1b1c1f", "surface": "#25272b", "border": "#34373d",
-    "hover": "#2f3238", "active": "#3a3e46", "text": "#f3f4f6",
-    "sub": "#a8adb8", "accent": "#4cc2ff",
-}
-
+THEME = {"bg": "#1b1c1f", "surface": "#25272b", "border": "#34373d", "hover": "#2f3238", "active": "#3a3e46", "text": "#f3f4f6", "sub": "#a8adb8", "accent": "#4cc2ff"}
 def launch(cmd):
-    try:
-        subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
-    except Exception:
-        pass
-
-def show_desktop():
-    launch(["i3-msg", "workspace", "desktop"])
-
+    try: subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    except Exception: pass
+def show_desktop(): launch(["i3-msg", "workspace", "desktop"])
 def get_i3_windows():
     try:
         out = subprocess.check_output(["i3-msg", "-t", "get_tree"], stderr=subprocess.DEVNULL, text=True, timeout=1.5)
         root = json.loads(out)
-    except Exception:
-        return []
+    except Exception: return []
     wins = []
-    def walk(node):
-        if not isinstance(node, dict):
-            return
-        if node.get("type") in ("con", "floating_con") and node.get("name") and node.get("id"):
-            if node.get("window") is not None or node.get("app_id") is not None or node.get("window_properties"):
-                wins.append((node["id"], str(node["name"]), bool(node.get("focused"))))
+    def walk(n):
+        if not isinstance(n, dict): return
+        if n.get("type") in ("con", "floating_con") and n.get("name") and n.get("id"):
+            if n.get("window") is not None or n.get("app_id") is not None or n.get("window_properties"):
+                wins.append((n["id"], str(n["name"]), bool(n.get("focused"))))
         for k in ("nodes", "floating_nodes"):
-            for ch in node.get(k, []):
-                walk(ch)
+            for c in n.get(k, []): walk(c)
     walk(root)
     return wins
 
 class Win11Taskbar(tk.Tk):
     def __init__(self):
         super().__init__()
-        self.height = 44
-        self.screen_w = self.winfo_screenwidth()
-        self.screen_h = self.winfo_screenheight()
+        self.height = 48
+        self.screen_w, self.screen_h = self.winfo_screenwidth(), self.winfo_screenheight()
         y_pos = max(0, self.screen_h - self.height - 28)
         self.overrideredirect(True)
         self.attributes("-topmost", False)
@@ -50,50 +35,353 @@ class Win11Taskbar(tk.Tk):
         self.bar = tk.Frame(self, bg=THEME["bg"], height=self.height - 1)
         self.bar.pack(fill="both", expand=True)
         self.left = tk.Frame(self.bar, bg=THEME["bg"])
-        self.left.pack(side="left", fill="both", expand=True, padx=(8, 8))
-        tk.Label(self.left, text="i3 · X11", bg=THEME["bg"], fg=THEME["sub"], font=("Sans", 9, "bold")).pack(side="left", padx=(0, 8), pady=8)
+        self.left.pack(side="left", fill="both", expand=True, padx=(10, 6))
+        tk.Label(self.left, text="X11 · i3", bg=THEME["bg"], fg=THEME["sub"], font=("Sans", 9)).pack(side="left", padx=(0, 8), pady=10)
         self.win_list_frame = tk.Frame(self.left, bg=THEME["bg"])
-        self.win_list_frame.pack(side="left", fill="both", expand=True, pady=4)
+        self.win_list_frame.pack(side="left", fill="both", expand=True, pady=6)
         self.right = tk.Frame(self.bar, bg=THEME["bg"])
         self.right.pack(side="right", fill="y", padx=(0, 4))
+        self.tray = tk.Canvas(self.right, width=76, height=24, bg=THEME["bg"], highlightthickness=0, bd=0)
+        self.tray.pack(side="left", padx=(0, 6), pady=10)
+        self._draw_tray()
         self.clock_frame = tk.Frame(self.right, bg=THEME["bg"], padx=6)
-        self.clock_frame.pack(side="left", fill="y", pady=3)
+        self.clock_frame.pack(side="left", fill="y", pady=4)
         self.time_lbl = tk.Label(self.clock_frame, text="00:00", bg=THEME["bg"], fg=THEME["text"], font=("Sans", 9, "bold"))
         self.time_lbl.pack(anchor="e")
         self.date_lbl = tk.Label(self.clock_frame, text="01/01/2026", bg=THEME["bg"], fg=THEME["sub"], font=("Sans", 8))
         self.date_lbl.pack(anchor="e")
+        for cw in (self.clock_frame, self.time_lbl, self.date_lbl):
+            cw.configure(cursor="hand2")
+            cw.bind("<Button-1>", lambda _e: self._open_calendar_popup())
+        self.show_desk = tk.Frame(self.right, bg=THEME["border"], width=4, cursor="hand2")
+        self.show_desk.pack(side="left", fill="y", padx=(6, 0), pady=8)
+        self.show_desk.bind("<Button-1>", lambda _e: show_desktop())
+        self.center = tk.Frame(self.bar, bg=THEME["bg"])
+        self.center.pack(side="right", fill="y", padx=(0, 8))
+        self._make_icon_btn(self.center, "start", self._open_start_menu, width=38)
+        self._make_search_pill(self.center)
+        self._make_icon_btn(self.center, "taskview", show_desktop, width=36)
+        self._make_icon_btn(self.center, "files", lambda: launch(["xdg-open", os.path.expanduser("~")]), width=38)
+        self._make_icon_btn(self.center, "browser", lambda: launch(["brave-browser"]), width=38)
+        self._make_icon_btn(self.center, "taskmgr", lambda: launch(["/home/tyago/.local/bin/win-task-manager"]), width=38)
+        self._make_icon_btn(self.center, "term", lambda: launch(["x-terminal-emulator"]), width=38)
         self._last_win_sig = None
         self._update_clock()
         self._refresh_windows()
 
-    def _focus_window(self, con_id):
-        launch(["i3-msg", f"[con_id={con_id}]", "focus"])
+    def _draw_tray(self):
+        c=self.tray; c.delete("all")
+        c.create_line(8,14,12,10,16,14,fill=THEME["sub"],width=1.4)
+        c.create_arc(24,9,40,23,start=45,extent=90,style="arc",outline=THEME["text"],width=1.5)
+        c.create_oval(31,17,33,19,fill=THEME["text"],outline=THEME["text"])
+        c.create_polygon(46,10,50,10,54,7,54,17,50,14,46,14,fill=THEME["text"],outline=THEME["text"])
+        c.create_rectangle(60,9,72,16,outline=THEME["text"],width=1.3)
+        c.create_rectangle(62,11,70,14,fill=THEME["accent"],outline="")
+        c.create_rectangle(72,11,74,14,fill=THEME["text"],outline="")
+    def _make_icon_btn(self, parent, kind, cmd, width=38):
+        wrap=tk.Frame(parent,bg=THEME["bg"],width=width,height=36,cursor="hand2"); wrap.pack(side="left",padx=2,pady=5); wrap.pack_propagate(False)
+        c=tk.Canvas(wrap,width=22,height=22,bg=THEME["bg"],highlightthickness=0,bd=0,cursor="hand2"); c.place(relx=0.5,rely=0.5,anchor="center"); self._draw_icon(c,kind)
+        for w in (wrap,c): w.bind("<Button-1>",lambda _e,fn=cmd:fn())
+    def _draw_icon(self, c, kind):
+        c.delete("all")
+        if kind=="start":
+            for coords in ((2,2,10,10),(12,2,20,10),(2,12,10,20),(12,12,20,20)): c.create_rectangle(*coords,fill=THEME["accent"],outline=THEME["accent"])
+        else: c.create_rectangle(4,5,18,17,outline=THEME["text"],width=1.4)
+    def _make_search_pill(self, parent):
+        pill=tk.Frame(parent,bg=THEME["surface"],highlightbackground=THEME["border"],highlightthickness=1,height=30,cursor="hand2")
+        pill.pack(side="left",padx=(4,6),pady=8)
+        for w in (pill,): w.bind("<Button-1>",lambda _e:launch(["/home/tyago/.local/bin/win-task-manager"]))
+    def _draw_tray(self):
+        c=self.tray; c.delete("all")
+        c.create_rectangle(60,9,72,16,outline=THEME["text"],width=1.3)
+    def _win_kind(self, title):
+        t = (title or '').lower()
+        if any(k in t for k in ("brave", "chrome", "firefox", "browser")):
+            return "browser"
+        if any(k in t for k in ("term", "bash", "zsh", "alacritty", "kitty", "foot")):
+            return "term"
+        if any(k in t for k in ("task", "monitor", "gerenciador")):
+            return "taskmgr"
+        if any(k in t for k in ("files", "arquivos", "thunar", "nautilus", "dolphin")):
+            return "files"
+        return "taskview"
 
+    def _open_win_menu(self, event, con_id):
+        m = tk.Menu(
+            self,
+            tearoff=0,
+            bg=THEME["surface"],
+            fg=THEME["text"],
+            activebackground=THEME["active"],
+            activeforeground=THEME["text"],
+            bd=1,
+            relief="flat",
+        )
+        m.add_command(label="Focar janela", command=lambda: launch(["i3-msg", f"[con_id={con_id}]", "focus"]))
+        m.add_command(label="Alternar flutuante", command=lambda: launch(["i3-msg", f"[con_id={con_id}]", "floating toggle"]))
+        m.add_separator()
+        m.add_command(label="Fechar janela", command=lambda: launch(["i3-msg", f"[con_id={con_id}]", "kill"]))
+        m.tk_popup(event.x_root, max(0, event.y_root - 105))
     def _refresh_windows(self):
-        wins = get_i3_windows()[:10]
+        wins = get_i3_windows()[:8]
         sig = tuple((w[0], w[1][:24], w[2]) for w in wins)
         if sig != self._last_win_sig:
             self._last_win_sig = sig
-            for ch in self.win_list_frame.winfo_children():
-                ch.destroy()
+            for ch in self.win_list_frame.winfo_children(): ch.destroy()
             for con_id, title, focused in wins:
-                short = title if len(title) <= 22 else title[:20] + "…"
-                btn = tk.Label(
-                    self.win_list_frame, text=short,
-                    bg=THEME["active"] if focused else THEME["surface"],
-                    fg=THEME["accent"] if focused else THEME["text"],
-                    font=("Sans", 8, "bold" if focused else "normal"),
-                    padx=8, pady=4, cursor="hand2"
-                )
-                btn.pack(side="left", padx=2)
-                btn.bind("<Button-1>", lambda _e, cid=con_id: self._focus_window(cid))
+                bg = THEME["active"] if focused else THEME["surface"]
+                fg = THEME["accent"] if focused else THEME["text"]
+                item = tk.Frame(self.win_list_frame, bg=bg, cursor="hand2")
+                item.pack(side="left", padx=2)
+                ic = tk.Canvas(item, width=18, height=18, bg=bg, highlightthickness=0, bd=0)
+                ic.pack(side="left", padx=(6, 4), pady=3)
+                self._draw_icon(ic, self._win_kind(title))
+                short = title if len(title) <= 18 else title[:16] + "…"
+                lbl = tk.Label(item, text=short, bg=bg, fg=fg, font=("Sans", 8, "bold" if focused else "normal"), padx=4, pady=3)
+                lbl.pack(side="left", padx=(0, 6))
+                for w in (item, ic, lbl):
+                    w.bind("<Button-1>", lambda _e, cid=con_id: launch(["i3-msg", f"[con_id={cid}]", "focus"]))
+                    w.bind("<Button-3>", lambda e, cid=con_id: self._open_win_menu(e, cid))
         self.after(1500, self._refresh_windows)
+
+    def _open_start_menu(self):
+        m = tk.Menu(self, tearoff=0, bg=THEME["surface"], fg=THEME["text"], activebackground=THEME["active"], activeforeground=THEME["text"], bd=1, relief="flat")
+        m.add_command(label="Gerenciador de Tarefas", command=lambda: launch(["/home/tyago/.local/bin/win-task-manager"]))
+        m.add_command(label="Arquivos", command=lambda: launch(["xdg-open", os.path.expanduser("~")]))
+        m.add_command(label="Terminal", command=lambda: launch(["x-terminal-emulator"]))
+        m.add_command(label="Brave Browser", command=lambda: launch(["brave-browser"]))
+        m.add_separator()
+        m.add_command(label="Fechar barra", command=self.destroy)
+        m.tk_popup(max(0, (self.screen_w // 2) - 110), max(0, self.winfo_y() - 155))
+
+    def _which(self, cmd):
+        return shutil_which(cmd)
+
+    def _get_net_status(self):
+        if self._which("nmcli"):
+            try:
+                out = subprocess.check_output(
+                    ["nmcli", "-t", "-f", "ACTIVE,SSID,SIGNAL", "dev", "wifi"],
+                    text=True,
+                    stderr=subprocess.DEVNULL,
+                    timeout=1.5,
+                )
+                for line in out.splitlines():
+                    parts = line.split(":")
+                    if len(parts) >= 2 and parts[0] in ("yes", "sim"):
+                        ssid = parts[1] or "Wi-Fi"
+                        sig = parts[2] if len(parts) > 2 else ""
+                        return f"Conectado · {ssid}" + (f" ({sig}%)" if sig else "")
+                dev = subprocess.check_output(
+                    ["nmcli", "-t", "-f", "DEVICE,TYPE,STATE", "dev"],
+                    text=True,
+                    stderr=subprocess.DEVNULL,
+                    timeout=1.5,
+                )
+                for line in dev.splitlines():
+                    parts = line.split(":")
+                    if len(parts) >= 3 and parts[1] == "ethernet" and parts[2] == "connected":
+                        return f"Cabo · {parts[0]}"
+                return "Desconectado"
+            except Exception:
+                pass
+        return "Rede indisponível"
+
+    def _toggle_wifi(self):
+        if not self._which("nmcli"):
+            return
+        try:
+            state = subprocess.check_output(["nmcli", "radio", "wifi"], text=True, stderr=subprocess.DEVNULL).strip()
+            target = "off" if state == "enabled" else "on"
+            launch(["nmcli", "radio", "wifi", target])
+        except Exception:
+            pass
+
+    def _get_volume(self):
+        if self._which("pactl"):
+            try:
+                mute_out = subprocess.check_output(
+                    ["pactl", "get-sink-mute", "@DEFAULT_SINK@"],
+                    text=True,
+                    stderr=subprocess.DEVNULL,
+                    timeout=1.5,
+                ).lower()
+                muted = "yes" in mute_out or "sim" in mute_out
+                vol_out = subprocess.check_output(
+                    ["pactl", "get-sink-volume", "@DEFAULT_SINK@"],
+                    text=True,
+                    stderr=subprocess.DEVNULL,
+                    timeout=1.5,
+                )
+                for tok in vol_out.replace(",", " ").split():
+                    if tok.endswith("%"):
+                        return int(tok[:-1]), muted
+            except Exception:
+                pass
+        if self._which("amixer"):
+            try:
+                out = subprocess.check_output(["amixer", "sget", "Master"], text=True, stderr=subprocess.DEVNULL, timeout=1.5)
+                muted = "[off]" in out.lower()
+                for tok in out.replace("[", " ").replace("]", " ").split():
+                    if tok.endswith("%"):
+                        return int(tok[:-1]), muted
+            except Exception:
+                pass
+        return 50, False
+
+    def _set_volume(self, val):
+        val = max(0, min(100, int(float(val))))
+        if self._which("pactl"):
+            launch(["pactl", "set-sink-volume", "@DEFAULT_SINK@", f"{val}%"])
+        elif self._which("amixer"):
+            launch(["amixer", "-q", "sset", "Master", f"{val}%"])
+
+    def _toggle_mute(self):
+        if self._which("pactl"):
+            launch(["pactl", "set-sink-mute", "@DEFAULT_SINK@", "toggle"])
+        elif self._which("amixer"):
+            launch(["amixer", "-q", "sset", "Master", "toggle"])
+
+    def _get_battery_info(self):
+        base = "/sys/class/power_supply"
+        if not os.path.isdir(base):
+            return "Sem bateria (Desktop / AC)"
+        for name in sorted(os.listdir(base)):
+            p_dir = os.path.join(base, name)
+            type_p = os.path.join(p_dir, "type")
+            try:
+                if os.path.isfile(type_p) and open(type_p).read().strip() != "Battery":
+                    continue
+                cap = open(os.path.join(p_dir, "capacity")).read().strip() if os.path.isfile(os.path.join(p_dir, "capacity")) else "?"
+                status = open(os.path.join(p_dir, "status")).read().strip() if os.path.isfile(os.path.join(p_dir, "status")) else ""
+                return f"{name}: {cap}% ({status})"
+            except Exception:
+                continue
+        return "Sem bateria (Desktop / AC)"
+
+    def _open_tray_popup(self, section, x_anchor):
+        self._close_popup("_tray_popup")
+        w, h = 290, 210
+        x = max(8, min(self.screen_w - w - 8, x_anchor - w // 2))
+        y = max(8, self.screen_h - self.height - h - 8)
+
+        pop = tk.Toplevel(self)
+        self._tray_popup = pop
+        pop.overrideredirect(True)
+        pop.attributes("-topmost", True)
+        pop.configure(bg=THEME["border"])
+        pop.geometry(f"{w}x{h}+{x}+{y}")
+
+        card = tk.Frame(pop, bg=THEME["surface"])
+        card.pack(fill="both", expand=True, padx=1, pady=1)
+
+        if section == "hidden":
+            tk.Label(card, text="Itens ocultos & utilitários", bg=THEME["surface"], fg=THEME["text"], font=("Sans", 10, "bold"), anchor="w").pack(fill="x", padx=14, pady=(12, 6))
+            for label, cmd in (
+                ("Gerenciador de Tarefas", ["/home/tyago/.local/bin/win-task-manager"]),
+                ("Abrir Pasta Pessoal", ["xdg-open", os.path.expanduser("~")]),
+                ("Terminal", ["x-terminal-emulator"]),
+            ):
+                b = tk.Button(card, text=label, command=lambda c=cmd: (self._close_popup("_tray_popup"), launch(c)), bg=THEME["bg"], fg=THEME["text"], relief="flat", bd=0, padx=12, pady=7, anchor="w", cursor="hand2")
+                b.pack(fill="x", padx=14, pady=3)
+        elif section == "net":
+            tk.Label(card, text="Rede e Wi-Fi", bg=THEME["surface"], fg=THEME["text"], font=("Sans", 10, "bold"), anchor="w").pack(fill="x", padx=14, pady=(12, 4))
+            tk.Label(card, text=self._get_net_status(), bg=THEME["surface"], fg=THEME["accent"], font=("Sans", 9), anchor="w").pack(fill="x", padx=14, pady=(0, 12))
+            tk.Button(card, text="Alternar Wi-Fi", command=self._toggle_wifi, bg=THEME["hover"], fg=THEME["text"], relief="flat", bd=0, padx=12, pady=7, cursor="hand2").pack(fill="x", padx=14, pady=4)
+        elif section == "audio":
+            vol, muted = self._get_volume()
+            tk.Label(card, text="Saída de áudio", bg=THEME["surface"], fg=THEME["text"], font=("Sans", 10, "bold"), anchor="w").pack(fill="x", padx=14, pady=(12, 4))
+            scale = tk.Scale(card, from_=0, to=100, orient="horizontal", bg=THEME["surface"], fg=THEME["text"], highlightthickness=0, troughcolor=THEME["bg"], activebackground=THEME["accent"], command=self._set_volume)
+            scale.set(vol)
+            scale.pack(fill="x", padx=14, pady=6)
+            tk.Button(card, text="Desmutar" if muted else "Mudo", command=self._toggle_mute, bg=THEME["hover"], fg=THEME["danger"] if not muted else THEME["accent"], relief="flat", bd=0, padx=12, pady=6, cursor="hand2").pack(fill="x", padx=14, pady=4)
+        elif section == "power":
+            tk.Label(card, text="Energia e bateria", bg=THEME["surface"], fg=THEME["text"], font=("Sans", 10, "bold"), anchor="w").pack(fill="x", padx=14, pady=(12, 6))
+            tk.Label(card, text=self._get_battery_info(), bg=THEME["surface"], fg=THEME["text"], font=("Sans", 9), anchor="w", wraplength=250).pack(fill="x", padx=14, pady=6)
+
+        tk.Button(card, text="Fechar", command=lambda: self._close_popup("_tray_popup"), bg=THEME["bg"], fg=THEME["sub"], relief="flat", bd=0, pady=5, cursor="hand2").pack(side="bottom", fill="x", padx=14, pady=10)
+        pop.bind("<Escape>", lambda _e: self._close_popup("_tray_popup"))
+
+    def _open_calendar_popup(self):
+        import calendar
+        self._close_popup("_tray_popup")
+        now = time.localtime()
+        w, h = 290, 250
+        x = max(8, self.screen_w - w - 12)
+        y = max(8, self.screen_h - self.height - h - 8)
+
+        pop = tk.Toplevel(self)
+        self._tray_popup = pop
+        pop.overrideredirect(True)
+        pop.attributes("-topmost", True)
+        pop.configure(bg=THEME["border"])
+        pop.geometry(f"{w}x{h}+{x}+{y}")
+
+        card = tk.Frame(pop, bg=THEME["surface"])
+        card.pack(fill="both", expand=True, padx=1, pady=1)
+
+        month_title = f"{calendar.month_name[now.tm_mon]} {now.tm_year}"
+        tk.Label(card, text=month_title, bg=THEME["surface"], fg=THEME["text"], font=("Sans", 10, "bold")).pack(pady=(12, 6))
+
+        cal_text = calendar.month(now.tm_year, now.tm_mon)
+        lbl = tk.Label(card, text=cal_text, bg=THEME["surface"], fg=THEME["text"], font=("Monospace", 9), justify="left")
+        lbl.pack(padx=12, pady=4)
+
+        tk.Button(card, text="Fechar", command=lambda: self._close_popup("_tray_popup"), bg=THEME["bg"], fg=THEME["sub"], relief="flat", bd=0, pady=5, cursor="hand2").pack(side="bottom", fill="x", padx=14, pady=10)
+        pop.bind("<Escape>", lambda _e: self._close_popup("_tray_popup"))
 
     def _update_clock(self):
         now = time.localtime()
         self.time_lbl.configure(text=time.strftime("%H:%M", now))
         self.date_lbl.configure(text=time.strftime("%d/%m/%Y", now))
         self.after(1000, self._update_clock)
-
 if __name__ == "__main__":
     Win11Taskbar().mainloop()
+
+    def _draw_tray(self):
+        c=self.tray; c.delete("all")
+        c.create_line(8,14,12,10,16,14,fill=THEME["sub"],width=1.4)
+        c.create_arc(24,9,40,23,start=45,extent=90,style="arc",outline=THEME["text"],width=1.5)
+        c.create_oval(31,17,33,19,fill=THEME["text"],outline=THEME["text"])
+        c.create_polygon(46,10,50,10,54,7,54,17,50,14,46,14,fill=THEME["text"],outline=THEME["text"])
+        c.create_rectangle(60,9,72,16,outline=THEME["text"],width=1.3)
+        c.create_rectangle(62,11,70,14,fill=THEME["accent"],outline="")
+        c.create_rectangle(72,11,74,14,fill=THEME["text"],outline="")
+    def _make_icon_btn(self, parent, kind, cmd, width=38):
+        wrap=tk.Frame(parent,bg=THEME["bg"],width=width,height=36,cursor="hand2"); wrap.pack(side="left",padx=2,pady=5); wrap.pack_propagate(False)
+        c=tk.Canvas(wrap,width=22,height=22,bg=THEME["bg"],highlightthickness=0,bd=0,cursor="hand2"); c.place(relx=0.5,rely=0.5,anchor="center"); self._draw_icon(c,kind)
+        for w in (wrap,c): w.bind("<Button-1>",lambda _e,fn=cmd:fn())
+    def _draw_icon(self, c, kind):
+        c.delete("all")
+        if kind=="start":
+            for coords in ((2,2,10,10),(12,2,20,10),(2,12,10,20),(12,12,20,20)): c.create_rectangle(*coords,fill=THEME["accent"],outline=THEME["accent"])
+        else: c.create_rectangle(4,5,18,17,outline=THEME["text"],width=1.4)
+    def _make_search_pill(self, parent):
+        pill=tk.Frame(parent,bg=THEME["surface"],highlightbackground=THEME["border"],highlightthickness=1,height=30,cursor="hand2")
+        pill.pack(side="left",padx=(4,6),pady=8)
+        for w in (pill,): w.bind("<Button-1>",lambda _e:launch(["/home/tyago/.local/bin/win-task-manager"]))
+    def _draw_tray(self):
+        c=self.tray; c.delete("all")
+        c.create_rectangle(60,9,72,16,outline=THEME["text"],width=1.3)
+    def _refresh_windows(self):
+        wins=get_i3_windows()[:8]
+        sig=tuple((w[0],w[1][:24],w[2]) for w in wins)
+        if sig!=self._last_win_sig:
+            self._last_win_sig=sig
+            for ch in self.win_list_frame.winfo_children(): ch.destroy()
+            for con_id,title,focused in wins:
+                short=title if len(title)<=20 else title[:18]+"…"
+                btn=tk.Label(self.win_list_frame,text=short,bg=THEME["active"] if focused else THEME["surface"],fg=THEME["accent"] if focused else THEME["text"],font=("Sans",8,"bold" if focused else "normal"),padx=8,pady=4,cursor="hand2")
+                btn.pack(side="left",padx=2); btn.bind("<Button-1>",lambda _e,cid=con_id:launch(["i3-msg",f"[con_id={cid}]","focus"]))
+        self.after(1500,self._refresh_windows)
+    def _open_start_menu(self):
+        m=tk.Menu(self,tearoff=0,bg=THEME["surface"],fg=THEME["text"],activebackground=THEME["active"],activeforeground=THEME["text"],bd=1,relief="flat")
+        m.add_command(label="Gerenciador de Tarefas",command=lambda:launch(["/home/tyago/.local/bin/win-task-manager"]))
+        m.add_command(label="Arquivos",command=lambda:launch(["xdg-open",os.path.expanduser("~")]))
+        m.add_command(label="Terminal",command=lambda:launch(["x-terminal-emulator"]))
+        m.add_command(label="Brave Browser",command=lambda:launch(["brave-browser"]))
+        m.add_separator(); m.add_command(label="Fechar barra",command=self.destroy)
+        m.tk_popup(max(0,(self.screen_w//2)-110),max(0,self.winfo_y()-155))
+    def _update_clock(self):
+        now=time.localtime(); self.time_lbl.configure(text=time.strftime("%H:%M",now)); self.date_lbl.configure(text=time.strftime("%d/%m/%Y",now)); self.after(1000,self._update_clock)
+if __name__=="__main__": Win11Taskbar().mainloop()
